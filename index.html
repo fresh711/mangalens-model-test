@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MangaLens model test</title>
+<style>
+  body{font:17px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:18px;background:#101014;color:#f2f2f2}
+  h1{font-size:19px;margin:0 0 6px}
+  p.sub{color:#9a9aa5;margin:0 0 16px;font-size:15px}
+  button{font:inherit;font-weight:600;width:100%;padding:14px;border:0;border-radius:12px;background:#4b7bec;color:#fff;margin-bottom:14px}
+  button:disabled{opacity:.5}
+  #log{white-space:pre-wrap;background:#1b1b22;padding:12px;border-radius:10px;font:13px/1.55 ui-monospace,Menlo,monospace;min-height:120px}
+  .ok{color:#6ee7a8}.bad{color:#ff8a8a}.dim{color:#8b8b96}
+</style>
+</head>
+<body>
+<h1>MangaLens model test</h1>
+<p class="sub">One button. First run downloads the model (about 110 MB) and keeps it. Second run loads it from the phone.</p>
+<button id="go">Download and translate</button>
+<div id="log"></div>
+<script type="module">
+const logEl = document.getElementById('log'), btn = document.getElementById('go');
+let lines = [
+  '\uC774\uAC8C \uBB34\uC2A8 \uC77C\uC774\uC57C?',
+  '\uBE68\uB9AC \uB3C4\uB9E1\uCE58\uC790!',
+  '\uB124\uAC00 \uC5EC\uAE30 \uC788\uC744 \uB9AC\uAC00 \uC5C6\uB294\uB370.'
+];
+let lineIdx = 0;
+const say = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = m; logEl.appendChild(d); };
+let pipe = null, loadMs = 0, downloaded = 0;
+
+async function model() {
+  if (pipe) return pipe;
+  const t = await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
+  t.env.allowLocalModels = false;
+  t.env.useBrowserCache = true;
+  const t0 = performance.now();
+  pipe = await t.pipeline('translation', 'Xenova/opus-mt-ko-en', {
+    quantized: true,
+    progress_callback: (p) => {
+      if (p.status === 'progress' && p.total) {
+        downloaded = p.loaded;
+        logEl.lastChild && (logEl.lastChild.textContent = 'downloading ' + p.file + ' ' + Math.round(100*p.loaded/p.total) + '%');
+      }
+    }
+  });
+  loadMs = Math.round(performance.now() - t0);
+  return pipe;
+}
+
+btn.onclick = async () => {
+  btn.disabled = true;
+  say('working...', 'dim');
+  try {
+    if (!pipe) { say('loading model:', 'dim'); await model(); say('model ready in ' + (loadMs/1000).toFixed(1) + 's'); }
+    else say('model already in memory');
+    const line = lines[lineIdx % lines.length];
+    const t1 = performance.now();
+    const r = await pipe(line, { max_new_tokens: 80 });
+    const ms = Math.round(performance.now() - t1);
+    const out = Array.isArray(r) ? r[0].translation_text : r.translation_text;
+    say(line);
+    say('-> ' + out, 'ok');
+    say('took ' + (ms/1000).toFixed(2) + 's for ' + line.length + ' characters');
+    const est = await navigator.storage?.estimate?.();
+    if (est) say('browser storage used: ' + Math.round(est.usage/1048576) + ' MB of ' + Math.round(est.quota/1048576) + ' MB allowed', 'dim');
+    lineIdx++;
+  } catch (e) { say('failed: ' + e.message, 'bad'); }
+  btn.disabled = false;
+  btn.textContent = 'Translate again';
+};
+</script>
+</body>
+</html>
